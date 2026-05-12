@@ -1,44 +1,42 @@
-﻿using System;
-using System.Web;
-using System.Web.Mvc;
 using BobsBookstoreClassic.Data;
+using Microsoft.AspNetCore.Authorization;
+using Microsoft.AspNetCore.Http;
+using Microsoft.AspNetCore.Mvc;
+using System;
 
 namespace Bookstore.Web.Controllers
 {
     public class AuthenticationController : Controller
     {
-        public ActionResult Login(string redirectUri = null)
+        public IActionResult Login(string? redirectUri = null)
         {
-            if(string.IsNullOrWhiteSpace(redirectUri)) return RedirectToAction("Index", "Home");
-
+            if (string.IsNullOrWhiteSpace(redirectUri)) return RedirectToAction("Index", "Home");
             return Redirect(redirectUri);
         }
 
-        public ActionResult LogOut()
+        [AllowAnonymous]
+        public IActionResult LogOut()
         {
-            return BookstoreConfiguration.GetSetting("Services/Authentication") == "aws" ? CognitoSignOut() : LocalSignOut();
+            var authSetting = BookstoreConfiguration.GetSetting("Services/Authentication");
+            if (string.IsNullOrEmpty(authSetting))
+                authSetting = HttpContext.RequestServices.GetService<IConfiguration>()?.GetValue<string>("Services:Authentication") ?? "local";
+
+            return authSetting == "aws" ? CognitoSignOut() : LocalSignOut();
         }
 
-        private ActionResult LocalSignOut()
+        private IActionResult LocalSignOut()
         {
-            if (HttpContext.Request.Cookies["LocalAuthentication"] != null)
-            {
-                HttpContext.Response.Cookies.Add(new HttpCookie("LocalAuthentication") { Expires = DateTime.Now.AddDays(-1) });
-            }
-
+            Response.Cookies.Delete("LocalAuthentication");
             return RedirectToAction("Index", "Home");
         }
 
-        private ActionResult CognitoSignOut()
+        private IActionResult CognitoSignOut()
         {
-            if (Request.Cookies[".AspNet.Cookies"] != null)
-            {
-                Response.Cookies.Add(new HttpCookie(".AspNet.Cookies") { Expires = DateTime.Now.AddDays(-1) });
-            }
+            Response.Cookies.Delete(".AspNetCore.Cookies");
 
             var domain = BookstoreConfiguration.GetSetting("Authentication/Cognito/CognitoDomain");
             var clientId = BookstoreConfiguration.GetSetting("Authentication/Cognito/LocalClientId");
-            var logoutUri = $"{Request.Url.Scheme}://{Request.Url.Host}:{Request.Url.Port}/";
+            var logoutUri = $"{Request.Scheme}://{Request.Host}/";
 
             return Redirect($"{domain}/logout?client_id={clientId}&logout_uri={logoutUri}");
         }
